@@ -219,7 +219,7 @@ class GaussianHMM:
 
         rng = np.random.default_rng(self.random_state)
         self.ll_histories_ = []
-        best_params = None
+        best_ll = -np.inf
         for restart in range(self.n_restarts):
             if restart == 0:
                 init = self._init_from_kmeans(X, lengths, int(rng.integers(2**31)))
@@ -227,8 +227,8 @@ class GaussianHMM:
                 init = self._init_random(X, rng)
             params, history = self._run_em(X, lengths, init)
             self.ll_histories_.append(history)
-            if best_params is None or history[-1] > self.ll_histories_[self.best_restart_][-1]:
-                best_params, self.best_restart_ = params, restart
+            if history[-1] > best_ll:
+                best_ll, best_params, self.best_restart_ = history[-1], params, restart
 
         self.startprob_, self.transmat_, self.means_, self.vars_ = best_params
         self.ll_history_ = self.ll_histories_[self.best_restart_]

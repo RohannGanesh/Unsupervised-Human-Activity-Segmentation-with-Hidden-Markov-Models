@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from har_hmm.evaluation import bic, match_states, matched_accuracy, n_free_params
+from har_hmm.evaluation import bic, count_switches, match_states, matched_accuracy, n_free_params
 
 
 def test_permuted_labels_give_perfect_matched_accuracy():
@@ -34,3 +34,9 @@ def test_bic_counts_hmm_free_parameters():
     # pi: K-1 = 2, A: K(K-1) = 6, means and variances: 2Kd = 24
     assert n_free_params(K=3, d=4) == 32
     assert bic(-100.0, K=3, d=4, n_samples=50) == pytest.approx(200.0 + 32 * np.log(50))
+
+
+def test_count_switches_ignores_sequence_boundaries():
+    states = np.array([0, 0, 1, 1, 0, 2, 2])
+    assert count_switches(states, np.array([7])) == 3
+    assert count_switches(states, np.array([4, 3])) == 2  # 1 -> 0 crosses the boundary

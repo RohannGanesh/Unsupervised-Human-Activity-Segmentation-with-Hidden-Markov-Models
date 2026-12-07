@@ -38,6 +38,13 @@ def matched_accuracy(states: np.ndarray, labels: np.ndarray, state_to_class: np.
     return float(np.mean(state_to_class[states] == labels))
 
 
+def count_switches(states: np.ndarray, lengths: np.ndarray) -> int:
+    """Number of times the state changes between consecutive steps of the same sequence."""
+    changes = states[1:] != states[:-1]
+    changes[np.cumsum(lengths)[:-1] - 1] = False  # sequence boundaries are not switches
+    return int(changes.sum())
+
+
 def n_free_params(K: int, d: int) -> int:
     """Free parameters of a K-state diagonal Gaussian HMM in d dimensions:
     (K-1) for pi, K(K-1) for A, and K*d each for means and variances."""
