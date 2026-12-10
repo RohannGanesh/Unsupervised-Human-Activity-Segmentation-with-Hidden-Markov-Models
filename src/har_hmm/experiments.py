@@ -55,7 +55,20 @@ ACTIVITY_COLORS = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#0083
 HEATMAP = LinearSegmentedColormap.from_list(
     "blue", ["#fcfcfb", "#cde2fb", "#86b6ef", "#3987e5", "#256abf", "#184f95", "#0d366b"]
 )
-plt.rcParams.update({"figure.dpi": 100, "axes.spines.top": False, "axes.spines.right": False})
+# Sized for a 5.5 in text column (NeurIPS style), so fonts print at 6-7.5 pt.
+plt.rcParams.update(
+    {
+        "figure.dpi": 100,
+        "axes.spines.top": False,
+        "axes.spines.right": False,
+        "font.size": 7,
+        "axes.titlesize": 7.5,
+        "axes.labelsize": 7,
+        "xtick.labelsize": 6.5,
+        "ytick.labelsize": 6.5,
+        "legend.fontsize": 6,
+    }
+)
 
 # A 3-state, 2-D HMM with overlapping emissions, used to check that EM recovers
 # known parameters.
@@ -107,17 +120,18 @@ def synthetic_recovery(seed: int, figures_dir: Path) -> dict[str, float]:
         "vars_max_abs_error": float(np.abs(model.vars_[order] - SYNTHETIC_TRUTH.vars).max()),
     }
 
-    fig, axes = plt.subplots(1, 3, figsize=(13, 4))
-    axes[0].scatter(X[:, 0], X[:, 1], s=3, color="#c3c2b7", label="samples")
-    axes[0].scatter(*SYNTHETIC_TRUTH.means.T, s=120, marker="x", color="#0d366b", label="true")
-    axes[0].scatter(*means.T, s=80, facecolors="none", edgecolors="#eb6834", label="learned")
+    fig, axes = plt.subplots(1, 3, figsize=(5.5, 1.95))
+    axes[0].scatter(X[:, 0], X[:, 1], s=0.5, color="#c3c2b7", label="samples", rasterized=True)
+    axes[0].set_xlim(-4, 9)  # room on the right for the legend
+    axes[0].scatter(*SYNTHETIC_TRUTH.means.T, s=40, marker="x", color="#0d366b", label="true")
+    axes[0].scatter(*means.T, s=28, facecolors="none", edgecolors="#eb6834", label="learned")
     axes[0].set(
-        title=f"Means (max abs error {errors['means_max_abs_error']:.3f})", xlabel="x1", ylabel="x2"
+        title=f"Means (max error {errors['means_max_abs_error']:.3f})", xlabel="x1", ylabel="x2"
     )
-    axes[0].legend(frameon=False)
+    axes[0].legend(loc="upper right", markerscale=1.5, handletextpad=0.2, borderpad=0.2)
     for ax, matrix, title in [
         (axes[1], SYNTHETIC_TRUTH.transmat, "True A"),
-        (axes[2], transmat, f"Learned A (max abs error {errors['transmat_max_abs_error']:.3f})"),
+        (axes[2], transmat, f"Learned A (max error {errors['transmat_max_abs_error']:.3f})"),
     ]:
         plot_matrix(ax, matrix, [f"state {k}" for k in range(3)], "{:.3f}", vmax=1.0)
         ax.set(title=title, xlabel="to", ylabel="from")
@@ -251,7 +265,7 @@ def plot_matrix(
             fmt.format(value),
             ha="center",
             va="center",
-            fontsize=8,
+            fontsize=5.5,
             color="white" if dark else "#1a1a19",
         )
     ax.set_xticks(range(len(labels)), labels, rotation=45, ha="right")
@@ -260,7 +274,7 @@ def plot_matrix(
 
 
 def plot_em_history(hmm: GaussianHMM, n_windows: int, path: Path) -> None:
-    fig, ax = plt.subplots(figsize=(6, 4))
+    fig, ax = plt.subplots(figsize=(2.7, 2.2))
     for restart, history in enumerate(hmm.ll_histories_):
         kept = restart == hmm.best_restart_
         init = "k-means init" if restart == 0 else "random init"
@@ -268,7 +282,7 @@ def plot_em_history(hmm: GaussianHMM, n_windows: int, path: Path) -> None:
             np.arange(1, len(history) + 1),
             history / n_windows,
             color="#2a78d6" if kept else "#c3c2b7",
-            lw=2 if kept else 1.5,
+            lw=1.5 if kept else 1,
             zorder=3 if kept else 2,
             label=f"restart {restart} ({init})" + (", kept" if kept else ""),
         )
@@ -277,29 +291,30 @@ def plot_em_history(hmm: GaussianHMM, n_windows: int, path: Path) -> None:
         ylabel="training log-likelihood per window",
         title=f"Baum–Welch on training subjects (K={hmm.n_states})",
     )
-    ax.legend(frameon=False, fontsize=8)
+    ax.legend(frameon=False)
     fig.tight_layout()
     fig.savefig(path)
     plt.close(fig)
 
 
 def plot_k_selection(table: pd.DataFrame, selected_k: int, bic_k: int, path: Path) -> None:
-    fig, axes = plt.subplots(1, 2, figsize=(11, 4))
+    fig, axes = plt.subplots(1, 2, figsize=(5.5, 1.9))
     axes[0].errorbar(
         table.K,
         table.heldout_ll_per_window_mean,
         yerr=table.heldout_ll_per_window_std,
         color="#2a78d6",
-        lw=2,
+        lw=1.5,
         marker="o",
-        capsize=3,
+        markersize=3,
+        capsize=2,
     )
     axes[0].set(
         xlabel="K",
         ylabel="held-out log-likelihood per window",
         title=f"{CV_FOLDS}-fold subject-grouped CV (best K={selected_k})",
     )
-    axes[1].plot(table.K, table.bic, color="#2a78d6", lw=2, marker="o")
+    axes[1].plot(table.K, table.bic, color="#2a78d6", lw=1.5, marker="o", markersize=3)
     axes[1].set(
         xlabel="K",
         ylabel="BIC (lower is better)",
@@ -313,7 +328,7 @@ def plot_k_selection(table: pd.DataFrame, selected_k: int, bic_k: int, path: Pat
             " 6 activities",
             transform=ax.get_xaxis_transform(),
             va="top",
-            fontsize=8,
+            fontsize=6,
             color="#5f5e5a",
         )
         ax.set_xticks(list(K_CANDIDATES))
@@ -324,19 +339,20 @@ def plot_k_selection(table: pd.DataFrame, selected_k: int, bic_k: int, path: Pat
 
 def plot_confusions(y_test: np.ndarray, headline: dict, per_seed: pd.DataFrame, path: Path) -> None:
     names = [ACTIVITY_NAMES[a] for a in ACTIVITIES]
-    fig, axes = plt.subplots(1, len(MODELS), figsize=(15, 4.8))
+    fig, axes = plt.subplots(1, len(MODELS), figsize=(5.5, 2.6))
     for ax, name in zip(axes, MODELS, strict=True):
         test_states, state_to_activity, _ = headline[name]
         counts = confusion_matrix(y_test, state_to_activity[test_states], labels=ACTIVITIES)
         plot_matrix(ax, counts / counts.sum(axis=1, keepdims=True), names, "{:d}", 1.0, counts)
         row = per_seed[(per_seed.model == name) & (per_seed.K == K_HEADLINE)].iloc[0]
         ax.set(
-            title=f"{name}: acc {row.test_accuracy:.3f}, ARI {row.test_ari:.3f}",
+            title=f"{name}\nacc {row.test_accuracy:.3f}, ARI {row.test_ari:.3f}",
             xlabel="state (matched activity)",
-            ylabel="true activity",
         )
-    fig.suptitle("Test subjects, K=6; counts, shaded by row fraction")
-    fig.tight_layout()
+        if ax is not axes[0]:
+            ax.set_yticklabels([])
+    axes[0].set_ylabel("true activity")
+    fig.tight_layout(w_pad=0.5)
     fig.savefig(path)
     plt.close(fig)
 
@@ -352,8 +368,8 @@ def plot_subject_sequence(
         test_states, state_to_activity, _ = headline[name]
         bands[name] = state_to_activity[test_states[rows]]
 
-    fig, axes = plt.subplots(2, 1, figsize=(14, 5), sharex=True, height_ratios=[2, 1.4])
-    axes[0].plot(np.arange(len(magnitude)) / SAMPLE_RATE_HZ, magnitude, color="#1a1a19", lw=0.5)
+    fig, axes = plt.subplots(2, 1, figsize=(5.5, 2.6), sharex=True, height_ratios=[2, 1.4])
+    axes[0].plot(np.arange(len(magnitude)) / SAMPLE_RATE_HZ, magnitude, color="#1a1a19", lw=0.25)
     axes[0].set(
         ylabel="|total acceleration| (g)",
         title=f"Test subject {subject}: raw signal and decoded activities (K=6)",
@@ -383,8 +399,8 @@ def plot_subject_sequence(
 def plot_transmat(hmm: GaussianHMM, state_to_activity: np.ndarray, path: Path) -> None:
     order = np.argsort(state_to_activity)  # states listed in activity order
     labels = [ACTIVITY_NAMES[a] for a in state_to_activity[order]]
-    fig, ax = plt.subplots(figsize=(6, 5))
-    plot_matrix(ax, hmm.transmat_[np.ix_(order, order)], labels, "{:.3f}", vmax=1.0)
+    fig, ax = plt.subplots(figsize=(2.7, 2.2))
+    plot_matrix(ax, hmm.transmat_[np.ix_(order, order)], labels, "{:.2f}", vmax=1.0)
     ax.set(
         xlabel="to state (matched activity)",
         ylabel="from state (matched activity)",
