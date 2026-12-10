@@ -1,12 +1,13 @@
 # Unsupervised Human Activity Segmentation with Gaussian HMMs
 
-CS275P course project. **Team:** Shikha Patel, Sakshi Nikte, Thomas Evans-Barton, Rohan Ganesh.
+CS275P course project by Shikha Patel, Sakshi Nikte, Thomas Evans-Barton and Rohan Ganesh.
 
-We fit a diagonal-covariance Gaussian hidden Markov model to the UCI HAR smartphone data
-without labels, decode each held-out subject's state sequence with Viterbi, and compare the
-states to the six labeled activities. Forward–backward, Viterbi and Baum–Welch EM are
-implemented from scratch in NumPy/SciPy ([`src/har_hmm/hmm.py`](src/har_hmm/hmm.py)). The
-approved proposal is [`proposal.pdf`](proposal.pdf).
+We train a hidden Markov model (HMM) on smartphone sensor data from the UCI HAR dataset
+without using the activity labels. Then we find the most likely state sequence for each
+test subject (Viterbi) and check how well the states line up with the six real activities.
+We wrote the HMM code ourselves in NumPy/SciPy: forward–backward, Viterbi and Baum–Welch EM
+([`src/har_hmm/hmm.py`](src/har_hmm/hmm.py)). Our approved proposal is
+[`proposal.pdf`](proposal.pdf).
 
 ## Setup
 
@@ -15,31 +16,38 @@ python -m venv .venv && source .venv/bin/activate   # Python >= 3.10
 pip install -e ".[dev]"
 ```
 
-**Data.** Download the *Human Activity Recognition Using Smartphones* dataset from
-<https://archive.ics.uci.edu/dataset/240/human+activity+recognition+using+smartphones> and
-unzip it (the download contains a second zip) so that `UCI HAR Dataset/train` and
-`UCI HAR Dataset/test` sit in the repository root. The folder is git-ignored.
+Download the *Human Activity Recognition Using Smartphones* dataset from
+<https://archive.ics.uci.edu/dataset/240/human+activity+recognition+using+smartphones>.
+Unzip it (there is a second zip inside), so that `UCI HAR Dataset/train` and
+`UCI HAR Dataset/test` are in the repository root. Git ignores this folder.
 
-## Reproduce everything
+## Running it
 
 ```bash
 python -m har_hmm.experiments --data-dir "UCI HAR Dataset" --seed 0
 ```
 
-This regenerates every PDF in `figures/` and every file in `results/` in about 8.5 minutes
-on a laptop (Apple Silicon, single process). `--pca-dim` overrides the feature dimension.
-Tests and lint (also run by CI on every push):
+This rebuilds every PDF in `figures/` and every file in `results/`. It takes about 8.5
+minutes on a laptop (Apple Silicon, single process). Use `--pca-dim` to set the feature
+dimension yourself.
+
+To run the tests and lint (CI also runs these on every push):
 
 ```bash
 pytest && ruff check . && ruff format --check .
 ```
 
-The tests need no dataset. They check forward and Viterbi against brute-force
-enumeration of all state paths, posteriors against brute-force marginals, EM monotonicity
-with an active variance floor, multi-sequence handling, synthetic parameter recovery,
-Hungarian matching, and the data loader on a fake dataset.
+The tests do not need the dataset. They check:
 
-## Layout
+- forward and Viterbi against brute force over every possible state path
+- posteriors against brute-force marginals
+- that EM never lowers the log-likelihood, even when the variance floor is active
+- multiple sequences
+- recovering known parameters from synthetic data
+- Hungarian matching
+- the data loader, on a small fake dataset
+
+## Files
 
 ```
 src/har_hmm/
@@ -48,83 +56,90 @@ src/har_hmm/
   evaluation.py    Hungarian state matching, matched accuracy, BIC
   experiments.py   CLI that produces every figure and table
 tests/             pytest suite (runs without the dataset)
-notebooks/         preliminary EDA from the proposal (k-means / GMM baselines, PCA figure)
+notebooks/         early EDA from the proposal (k-means / GMM baselines, PCA figure)
 figures/           generated PDFs
 results/           generated tables: metrics.md, metrics_per_seed.csv, k_selection.csv, summary.json
 ```
 
 ## Method
 
-**Model.** Hidden states z_t ∈ {1..K} follow a first-order Markov chain with initial
-distribution π and transition matrix A. Emissions are diagonal Gaussians,
-x_t | z_t = k ~ N(μ_k, diag(σ²_k)).
+**Model.** There are K hidden states. The state z_t moves from step to step as a Markov chain
+with start probabilities π and transition matrix A. In state k, the data x_t comes from a
+Gaussian with mean μ_k and a diagonal covariance: x_t | z_t = k ~ N(μ_k, diag(σ²_k)).
 
-**Inference.** Forward–backward and Viterbi run in log space, so sequences of several hundred
-windows do not underflow. Each forward/backward step is a log-sum-exp with the maximum
-shifted out, written as a matrix–vector product (about 10× faster than calling
-`scipy.special.logsumexp` per step; the brute-force tests confirm it is exact).
+**Inference.** Forward–backward and Viterbi work with logs, so long sequences (several
+hundred windows) do not underflow. Each step of forward/backward is a log-sum-exp with the
+maximum subtracted first, written as a matrix–vector product. This is about 10× faster than
+calling `scipy.special.logsumexp` at every step, and the brute-force tests show it gives
+exact results.
 
-**Learning.** Baum–Welch EM. Expected transition counts are accumulated only within a
-sequence. EM stops when the log-likelihood gain per window falls below 1e-4, and raises an
-error if the log-likelihood ever decreases by more than 1e-8 relative, since that can only be
-a bug.
+**Training.** We use Baum–Welch EM. Transitions are only counted inside a sequence. EM stops
+when the log-likelihood goes up by less than 1e-4 per window. If the log-likelihood ever
+goes down by more than 1e-8 (relative), the code raises an error, because that can only
+happen if there is a bug.
 
-**Initialization and restarts.** Each fit runs 5 restarts and keeps the one with the highest
-final training log-likelihood. Restart 0 starts from k-means: cluster means and variances,
-with π and A from the k-means labels' start and transition counts plus one (add-one
-smoothing). The other 4 restarts use K random observations as means, the data variance, and
-Dirichlet(1) rows for A.
+**Starting points.** Each fit tries 5 restarts and keeps the one with the highest final
+training log-likelihood. Restart 0 starts from k-means: the cluster means and variances, and
+π and A from counting the k-means labels at sequence starts and between steps, with 1 added
+to every count. The other 4 restarts pick K random data points as means, use the overall
+data variance, and draw each row of A from a Dirichlet(1).
 
-**Variance floor.** Every variance is clamped to at least 1e-3 × that dimension's training
-variance. For each state and dimension, the M-step objective in σ² rises below the weighted
-sample variance and falls above it. So clamping to the floor is the exact constrained
-maximizer, and EM stays monotone.
+**Variance floor.** No variance is allowed below 1e-3 × that dimension's training variance.
+For each state and dimension, the M-step objective goes up as σ² approaches the weighted
+sample variance and goes down after it. So if the sample variance is below the floor, the
+floor itself is the best allowed value. This means clamping is still an exact M-step, and EM
+still never lowers the log-likelihood.
 
-**Choosing K.** For K = 2..12 we compute the held-out log-likelihood per window with
-5-fold `GroupKFold` over training subjects (standardization and PCA refit in each fold), and
-BIC on all training subjects with (K−1) + K(K−1) + 2Kd free parameters. The selected K is the
-held-out log-likelihood maximizer. The headline comparison uses K = 6, the number of
-activities.
+**Choosing K.** For K = 2 to 12 we compute two things:
 
-**Label permutation.** States are matched one-to-one to activities with the Hungarian
-algorithm (`scipy.optimize.linear_sum_assignment`).
+- the held-out log-likelihood per window, using 5-fold `GroupKFold` over training subjects
+  (standardization and PCA are refit in each fold)
+- BIC on all training subjects, with (K−1) + K(K−1) + 2Kd free parameters
+
+We pick the K with the best held-out log-likelihood. The main comparison uses K = 6, the
+number of activities.
+
+**Matching states to activities.** The model's states have no names, so we match each state
+to one activity with the Hungarian algorithm (`scipy.optimize.linear_sum_assignment`).
 
 ## Design decisions
 
-- **Subject-disjoint split.** We use the official train (21 subjects, 7352 windows) / test
-  (9 subjects, 2947 windows) split. The pipeline asserts that no subject appears in both.
-- **One sequence per subject.** Each subject's rows are contiguous and become one sequence.
-  `lengths` is passed everywhere, so no transition is counted between two people.
-- **Temporal order is verified from the raw signals.** Windows overlap by 50%, so the last 64
-  samples of window t should equal the first 64 of window t+1. That holds for most
-  consecutive pairs. There are **579 within-subject discontinuities in train (of 7331 pairs)
-  and 248 in test (of 2938)**, which are gaps where the dataset omits a stretch of recording.
-  We keep one sequence per subject anyway; the chain treats each gap as one ordinary step.
-  No rows were reordered.
-- **Features.** The 561 engineered features are strongly correlated, which a diagonal
-  Gaussian models poorly. We standardize and project onto principal components, fitting both
-  on training subjects only. d is the smallest dimension whose components explain ≥ 90% of
-  the training variance, a label-free rule: **d = 63** (90.1%). Neither d nor K was tuned
-  on test labels.
-- **Fair comparison.** k-means (10 inits), a diagonal-covariance GMM (`sklearn`, 5 inits) and
-  the HMM (5 restarts) all see the same 63-dimensional features and the same K. The diagonal
-  GMM has the same emission model as this HMM without the Markov chain (equivalently, every
-  row of A equal to the mixture weights), so the GMM-vs-HMM gap isolates what temporal
-  structure contributes. The GMM uses scikit-learn's small additive covariance
-  regularization instead of our relative variance floor. The baseline
-  numbers differ from the proposal's preliminary ones (ARI 0.42 / 0.25), which used all 561
-  standardized features on the training subjects.
-- **Matching protocol.** For all three models, the state → activity matching is fit on
-  *training* predictions and applied unchanged to the test subjects. Test labels are used only
-  to score.
-- **Variability.** The comparison runs for seeds 0–4. The table reports mean ± sample std. Figures
-  show seed 0.
+- **Train and test have different people.** We use the official split: 21 subjects (7352
+  windows) for training and 9 subjects (2947 windows) for testing. The code checks that no
+  subject is in both.
+- **One sequence per subject.** Each subject's rows are next to each other, so each subject
+  becomes one sequence. We always pass `lengths`, so the model never counts a transition
+  from one person to another.
+- **We checked the time order using the raw signals.** Windows overlap by 50%, so the last
+  64 samples of one window should match the first 64 of the next. This is true for most
+  pairs. We found 579 breaks within subjects in train (out of 7331 pairs) and 248 in test
+  (out of 2938). These are places where the dataset skips part of the recording. We still
+  keep one sequence per subject, and the model treats each gap as a normal step. We did not
+  reorder any rows.
+- **Features.** The 561 features in the dataset are highly correlated, and a diagonal
+  Gaussian handles that badly. So we standardize them and use PCA, fitting both on training
+  subjects only. We pick d as the smallest number of components that explain at least 90%
+  of the training variance, which does not use labels. This gives d = 63 (90.1%). We did not
+  tune d or K using test labels.
+- **Fair comparison.** k-means (10 inits), a diagonal GMM (`sklearn`, 5 inits) and the HMM
+  (5 restarts) all get the same 63 features and the same K. The diagonal GMM is the same as
+  our HMM without the Markov chain (as if every row of A were the mixture weights). So the
+  difference between GMM and HMM shows what the time structure adds. One difference: the
+  GMM uses scikit-learn's small added covariance regularization, not our relative variance
+  floor. The baseline numbers are different from the early ones in the proposal (ARI 0.42 /
+  0.25), because those used all 561 standardized features on the training subjects.
+- **How matching is scored.** For all three models, we fit the state → activity matching on
+  the *training* predictions and then use it as-is on the test subjects. Test labels are
+  only used for scoring.
+- **Several seeds.** We run the comparison with seeds 0–4. The table shows mean ± sample
+  std. Figures show seed 0.
 
 ## Results
 
-Selected K: **10** by held-out log-likelihood, **11** by BIC. The held-out curve is nearly
-flat beyond K ≈ 8 compared with its fold-to-fold spread (`figures/k_selection.pdf`). For
-K ≠ 6, one-to-one accuracy is undefined, so only ARI is reported.
+Held-out log-likelihood picks K = 10 and BIC picks K = 11. Beyond about K = 8, the held-out
+curve is almost flat compared with how much it varies between folds
+(`figures/k_selection.pdf`). When K ≠ 6, one-to-one accuracy does not make sense, so we only
+report ARI.
 
 | Model | Accuracy (K=6) | ARI (K=6) | ARI (selected K=10) |
 |---|---|---|---|
@@ -134,33 +149,34 @@ K ≠ 6, one-to-one accuracy is undefined, so only ARI is reported.
 
 Test subjects only; mean ± sample std over 5 seeds (`results/metrics.md`).
 
-**The HMM does not meet the proposal's main success criterion.** Its ARI is slightly above the
-diagonal GMM's at K = 6 (higher in 4 of 5 seeds) but clearly below k-means. The other two
-criteria hold: the training log-likelihood is monotone for every restart
-(`figures/em_loglik.pdf`, also enforced in code), and synthetic parameters are recovered
-(max |ΔA| = 0.014, max |Δμ| = 0.033; `figures/synthetic_recovery.pdf`).
+The HMM does not meet the main success goal from our proposal. At K = 6 its ARI is a little
+higher than the diagonal GMM's (higher in 4 of 5 seeds) but clearly lower than k-means. The
+other two goals are met: the training log-likelihood never goes down in any restart
+(`figures/em_loglik.pdf`, and the code also checks this), and the model recovers known
+synthetic parameters (max |ΔA| = 0.014, max |Δμ| = 0.033; `figures/synthetic_recovery.pdf`).
 
-The confusion matrices (`figures/confusion_matrices.pdf`) show where it falls short. With
-six states, none of the three models gives *Walking* its own state. Walking windows split
-between the two states matched to Upstairs and Downstairs, and the state that Hungarian
-matching assigns to Walking is a small catch-all spread over every activity. Sitting and
-Standing are mixed in all models. The HMM and GMM also put roughly a third of *Laying* into
-the Standing state; k-means keeps 82% of Laying in its own state. The Markov chain does smooth the
-decoded sequence. Over the test subjects at K = 6, the HMM switches state 481 ± 3 times
-against 736 ± 67 for the GMM, but k-means also switches only 466 ± 18 times, and the true
-labels change 111 times (`results/metrics_per_seed.csv`, `figures/test_subject_sequence.pdf`).
-Smoothing does not fix states that merge or split activities in the first place. The
-learned transition matrix (`figures/transition_matrix.pdf`) has a strongly diagonal A, except
-for that catch-all state.
+The confusion matrices (`figures/confusion_matrices.pdf`) show what goes wrong. With six
+states, none of the three models gives *Walking* its own state. Walking windows are split
+between the states matched to Upstairs and Downstairs. The state that gets matched to
+Walking is a small "catch-all" state spread over every activity. All models mix up Sitting
+and Standing. The HMM and GMM also put about a third of *Laying* into the Standing state,
+while k-means keeps 82% of Laying in its own state.
 
-| Figure | Content |
+The Markov chain does make the decoded sequence smoother. On the test subjects at K = 6, the
+HMM changes state 481 ± 3 times, compared with 736 ± 67 for the GMM. But k-means also only
+changes 466 ± 18 times, and the true labels change 111 times
+(`results/metrics_per_seed.csv`, `figures/test_subject_sequence.pdf`). Smoothing cannot fix
+states that already mix or split activities. The learned transition matrix
+(`figures/transition_matrix.pdf`) has a strong diagonal, except for the catch-all state.
+
+| Figure | What it shows |
 |---|---|
-| `em_loglik.pdf` | Training log-likelihood per EM iteration, all restarts, kept restart highlighted |
+| `em_loglik.pdf` | Training log-likelihood at each EM step for all restarts, with the kept restart highlighted |
 | `synthetic_recovery.pdf` | True vs. learned means and transition matrix on a known 3-state HMM |
 | `k_selection.pdf` | Held-out log-likelihood and BIC vs. K |
 | `confusion_matrices.pdf` | Test activities × matched states for k-means, GMM, HMM (K=6) |
 | `test_subject_sequence.pdf` | Test subject 2: acceleration magnitude with true and decoded activity bands |
-| `transition_matrix.pdf` | Learned A, rows and columns labeled by matched activity |
+| `transition_matrix.pdf` | Learned A, with rows and columns labeled by matched activity |
 
 ## References
 

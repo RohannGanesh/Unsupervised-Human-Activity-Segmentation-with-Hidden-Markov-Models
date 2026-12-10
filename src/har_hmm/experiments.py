@@ -49,8 +49,8 @@ N_SEEDS = 5
 MODELS = ("k-means", "GMM (diag)", "HMM")
 ACTIVITIES = np.array(sorted(ACTIVITY_NAMES))
 
-# Fixed colour per activity (validated categorical palette), and a one-hue blue ramp
-# for heatmaps.
+# One fixed colour per activity so it reads the same in every figure, and a one-hue blue
+# ramp for heatmaps.
 ACTIVITY_COLORS = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300"]
 HEATMAP = LinearSegmentedColormap.from_list(
     "blue", ["#fcfcfb", "#cde2fb", "#86b6ef", "#3987e5", "#256abf", "#184f95", "#0d366b"]
